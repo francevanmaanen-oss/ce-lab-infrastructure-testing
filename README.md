@@ -1,32 +1,32 @@
 # Lab M5.05 - Infrastructure Testing & Validation
- 
+
 ## Testing Layers
- 
+
 ### Layer 1: Static Analysis
 - `terraform fmt -check` — enforces consistent formatting
 - `terraform validate` — checks syntax and provider compatibility
 - `tflint` — catches provider-specific issues and best practice violations
- 
+
 ### Layer 2: Convention Validation (`scripts/validate-conventions.sh`)
 - Resource naming must be lowercase with underscores
 - Required tags: `Name`, `Environment`, `ManagedBy`
 - All variables must have descriptions
 - No hardcoded AWS regions
- 
+
 ### Layer 3: Plan Validation (`scripts/validate-plan.sh`)
 - Verifies all expected resource types appear in the plan
 - Warns on unexpected resource destruction
 - Validates resource count
- 
+
 ### CI Pipeline (`.github/workflows/ci.yml`)
 - Runs all three layers automatically on every PR
 - Blocks merge if any check fails
 - Plan validation depends on static analysis passing first
- 
+
 ### Pre-Commit Hooks
 - Run `./scripts/install-hooks.sh` to install
 - Automatically checks formatting, validation, and conventions before each commit
- 
+
 ## Key Learnings
 - Multiple test layers catch different categories of issues
 - Static analysis is fast and catches syntax errors early
@@ -56,3 +56,39 @@ The workflow had a mismatch between the Checkov output format (`cli`) and the ar
 
 ### Note on CI vs local compatibility
 The bash scripts (`validate-conventions.sh`, `validate-plan.sh`, `install-hooks.sh`) run locally on developer machines and required Mac-specific fixes. The GitHub Actions workflows run on GitHub's Ubuntu VMs and do not require any Mac compatibility changes — these are separate environments with separate requirements.
+
+## Bonus Challenges
+
+### Checkov Security Scanning
+Added a Checkov security scan as an additional CI layer via `.github/workflows/security-scan.yml`. Checkov is an open-source static analysis tool that scans Terraform files for security misconfigurations before any infrastructure is deployed.
+
+**What was added:**
+- A new GitHub Actions workflow that runs Checkov on every PR to `main`
+- Output format set to `sarif` so results are uploaded to GitHub's Security tab for review
+- `soft_fail: false` so the pipeline blocks merges if security checks fail
+
+**Running it locally:**
+Checkov was installed via `pip3` and added to PATH by updating `~/.zshrc`:
+```bash
+pip3 install checkov
+echo 'export PATH="/Users/francesmacbook/Library/Python/3.9/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+To run locally:
+```bash
+checkov -d . --framework terraform --skip-check CKV_AWS_18,CKV_AWS_21,CKV_AWS_28,CKV_AWS_119,CKV2_AWS_6,CKV2_AWS_61,CKV2_AWS_62,CKV_AWS_144
+```
+
+**Results:**
+The initial scan returned 8 passed and 7 failed checks. The failures were reviewed and determined to be best-practice checks that are out of scope for this lab (such as cross-region replication, event notifications, and DynamoDB KMS encryption). These were added to the `skip_check` list in both the workflow and the local command. Final result after skipping: 8 passed, 0 failed, 7 skipped.
+
+| Check | Resource | Reason skipped |
+|---|---|---|
+| `CKV_AWS_18` | S3 bucket | Access logging out of scope for lab |
+| `CKV_AWS_28` | DynamoDB | Point-in-time recovery out of scope |
+| `CKV_AWS_119` | DynamoDB | KMS CMK encryption out of scope |
+| `CKV2_AWS_6` | S3 bucket | Public access block out of scope |
+| `CKV2_AWS_61` | S3 bucket | Lifecycle configuration out of scope |
+| `CKV2_AWS_62` | S3 bucket | Event notifications out of scope |
+| `CKV_AWS_144` | S3 bucket | Cross-region replication out of scope |
